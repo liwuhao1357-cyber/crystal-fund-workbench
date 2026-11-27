@@ -1,0 +1,8 @@
+{
+  "name": "crystal-fund-workbench",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-11-26",
+  "assets": {"directory": "./public", "binding": "ASSETS"},
+  "triggers": {"crons": ["0 14 * * *"]},
+  "d1_databases": [{"binding": "DB", "database_name": "crystal-fund-data", "database_id": "d64cf419-b3dc-4708-ad68-e8e4491066e7"}]
+}
