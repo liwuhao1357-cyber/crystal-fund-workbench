@@ -469,7 +469,7 @@ const ICONS = {
 const icon=n=>`<span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]||ICONS.info}</svg></span>`;
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[el.dataset.icon]||ICONS.info}</svg>`);
 const pageNames={global:'全局监控',overview:'基米进取 / 组合总览',holdings:'基米进取 / 持仓与风险监控',risk:'风险诊断',adjust:'基米进取 / 组合调整','media-overview':'传媒基金 / 基金总览','media-assets':'传媒基金 / 底层资产分析','media-capital':'传媒基金 / 资金与交易监控','media-risk':'传媒基金 / 风险监控','nonbank-overview':'港股非银基金 / 基金总览','nonbank-assets':'港股非银基金 / 底层资产分析','nonbank-capital':'港股非银基金 / 资金与交易监控','nonbank-risk':'港股非银基金 / 风险监控',data:'数据管理'};
-function go(page){state.page=page;$('#sidebar').classList.remove('mobile-open');$('#navCollapse').setAttribute('aria-label','展开导航');render();window.scrollTo({top:0,behavior:'smooth'});}
+function go(page){state.page=page;$('#sidebar').classList.remove('mobile-open');$('#navCollapse').setAttribute('aria-label','展开导航');render();$('.main-area').scrollTop=0;window.scrollTo(0,0);}
 function title(kicker,title,subtitle,action=''){return `<div class="hero"><div><div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div><div class="hero-actions">${action}</div></div>`;}
 function cardTitle(t,s='',tools=''){return `<div class="card-title"><div><h2>${esc(t)}</h2>${s?`<p>${esc(s)}</p>`:''}</div><div class="card-tools">${tools}</div></div>`;}
 function stat(t,v,meta,cls=''){return `<div class="card stat-card ${cls}"><div class="stat-title">${esc(t)}</div><div class="stat-number ${cls==='negative'?'red':''}">${v}</div><div class="stat-meta">${esc(meta)}</div></div>`;}
