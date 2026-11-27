@@ -25,7 +25,6 @@ async function seedSavedData() {
   for (const [path, key, field] of [
     ['/api/snapshot', 'current', 'snapshot'],
     ['/api/products', 'products/current', 'snapshot'],
-    ['/api/update-status', 'schedule/latest', null],
   ]) {
     try {
       const response = await fetch(origin + path, {signal:AbortSignal.timeout(15000)});
@@ -44,7 +43,7 @@ async function runDaily() {
   if (isTradingDay(date) !== true) return;
   const startedAt = now.toISOString();
   if (!await writeJson(`schedule/${date}`, {date, startedAt, outcome:'running'}, {onlyIfNew:true})) return;
-  const result = {date, startedAt};
+  const result = {date, startedAt, origin:'cloudflare-worker'};
   try { await collectPortfolio(); result.wacai = (await readJson('status'))?.outcome || 'unknown'; }
   catch (error) { result.wacai = String(error?.message || error).slice(0,180); }
   try { await collectProducts(now); result.products = 'success'; }
