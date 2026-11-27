@@ -9,6 +9,10 @@ export default async function handler(req) {
   if (req.method !== 'POST') return new Response(null,{status:405});
   const secret=process.env.JIMI_REFRESH_SECRET;
   if(!secret||req.headers.get('x-jimi-refresh')!==secret)return new Response(null,{status:403});
+  return collectPortfolio();
+}
+
+export async function collectPortfolio() {
   const now = new Date().toISOString();
   const last = await readJson('status');
   if (last?.lastAttemptAt && Date.now()-Date.parse(last.lastAttemptAt) < 10*60_000) {
