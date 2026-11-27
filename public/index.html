@@ -725,7 +725,7 @@ function restore(){
 
  }catch{toast('本地保存内容无法读取，已使用随附的核验数据。');}
 }
-function marketStatusPanel(){const s=state.snapshot;return `<div class="source-panel"><div><strong>组合数据</strong><p>数据所属交易日：<b>${esc(D.date)}</b> · 持仓日期：<b>${esc(D.holdingsAsOf)}</b><br>最近数据采集：<b>${esc(localTime(s?.updatedAt||s?.fetchedAt))}</b>（北京时间）</p>${state.lastError?`<p class="error-text">${esc(state.lastError)}</p>`:''}${CrystalWorkbench.S.schedule?.date&&D.date<CrystalWorkbench.S.schedule.date?`<p class="tiny">${esc(CrystalWorkbench.S.schedule.date)} 22:00 已执行计划采集；挖财组合收益当时仍披露至 ${esc(D.date)}，继续显示上次有效数据。</p>`:''}</div><div class="source-tags"><span class="tag blue-tag">组合：挖财</span><span class="tag blue-tag">基金净值：天天基金</span></div></div>`;}
+function marketStatusPanel(){const s=state.snapshot;return `<div class="source-panel"><div><strong>组合数据</strong><p>数据所属交易日：<b>${esc(D.date)}</b> · 持仓日期：<b>${esc(D.holdingsAsOf)}</b><br>最近数据采集：<b>${esc(localTime(s?.updatedAt||s?.fetchedAt))}</b>（北京时间）</p>${state.lastError?`<p class="error-text">${esc(state.lastError)}</p>`:''}${CrystalWorkbench.S.schedule?.startedAt&&D.date<CrystalWorkbench.S.schedule.date?`<p class="tiny">${esc(localTime(CrystalWorkbench.S.schedule.startedAt))} 已执行采集；挖财组合收益当时仍披露至 ${esc(D.date)}，继续显示上次有效数据。</p>`:''}</div><div class="source-tags"><span class="tag blue-tag">组合：挖财</span><span class="tag blue-tag">基金净值：天天基金</span></div></div>`;}
 async function readSavedData(){
  const response=await fetch('/api/snapshot',{cache:'no-store',signal:AbortSignal.timeout(25000)});
  if(!response.ok)throw Error('保存数据暂不可读取');
