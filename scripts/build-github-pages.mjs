@@ -16,6 +16,8 @@ const embedded=/window\.JIMI_SNAPSHOT\s*=\s*\{[\s\S]*?\};/;
 if(!embedded.test(html))throw Error('未找到原始组合快照，停止构建');
 html=html.replace(embedded,()=>`window.JIMI_SNAPSHOT = ${JSON.stringify(snapshot)};`);
 html=html.replace("if(location.protocol==='file:')location.replace('https://jimi-risk-workbench.netlify.app/');",'');
+if(!html.includes('src="/workbench.js"'))throw Error('工作台脚本入口已变化，停止构建');
+html=html.replace('src="/workbench.js"','src="workbench.js"');
 html=html.replaceAll("'/api/snapshot'","'data/snapshot-response.json'");
 const optionCall="fetch('/api/fund-option?code='+encodeURIComponent(code)+'&end='+encodeURIComponent(D.date),";
 if(!html.includes(optionCall))throw Error('基金档案请求位置已变化，停止构建');
