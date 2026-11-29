@@ -1,0 +1,65 @@
+name: Update and publish fund workbench
+on:
+  workflow_dispatch:
+    inputs:
+      bootstrap_options:
+        description: '首次生成基金池档案（会读取较多公开基金数据）'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 14 * * 1-5'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fund-workbench-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify calculations
+        run: node --test tests/*.test.mjs
+      - name: Collect verified public data
+        env:
+          BOOTSTRAP_OPTIONS: ${{ inputs.bootstrap_options }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$BOOTSTRAP_OPTIONS" = "true" ]; then
+              node scripts/github-collect.mjs --manual --bootstrap-options
+            else
+              node scripts/github-collect.mjs --manual
+            fi
+          else
+            node scripts/github-collect.mjs
+          fi
+      - name: Build static site from saved data
+        run: node scripts/build-github-pages.mjs
+      - name: Preserve collection history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pages-data
+          if ! git diff --cached --quiet; then
+            git commit -m "Update verified fund data"
+            git push
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .pages-out
+      - id: deployment
+        uses: actions/deploy-pages@v4
