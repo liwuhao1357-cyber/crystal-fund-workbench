@@ -74,6 +74,7 @@ async function optionWorker(){while(cursor<optionCodes.length){const code=option
 }catch(e){optionFailure++;if(currentCodes.includes(code))status.errors.push(`持仓基金档案 ${code}：${e.message}`);}}}
 await Promise.all([optionWorker(),optionWorker()]);
 status.fundOptions=`${optionSuccess}/${optionCodes.length}`;status.optionFailures=optionFailure;
+if(bootstrap)await save('bootstrap.json',{attempted:optionCodes.length,succeeded:optionSuccess,failed:optionFailure,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
 status.finishedAt=new Date().toISOString();
 status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':status.errors.length?'partial':'success';
 const base=new Date(date+'T12:00:00+08:00');let nextPlannedAt=null;
