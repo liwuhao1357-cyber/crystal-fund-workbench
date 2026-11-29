@@ -28,16 +28,16 @@ try{
  const priorFundData=previous?.fundData;
  try{
   next.fundData=await fetchFundData(next);
-  if(next.fundData.errors.length){status.errors.push(`持仓基金历史净值缺少 ${next.fundData.errors.map(x=>x.code).join('、')}`);}
- }catch(e){next.fundData=priorFundData;status.errors.push(`基金净值：${e.message}`);}
+  if(next.fundData.errors.length){status.errors.push(`持仓基金历史净值缺少 ${next.fundData.errors.map(x=>x.code).join('、')}`);next.warnings.push('部分基金历史净值未取得；对应关联和模拟指标暂停计算。');}
+ }catch(e){next.fundData=priorFundData;status.errors.push(`基金净值：${e.message}`);next.warnings.push('基金历史净值采集失败；对应关联和模拟指标使用上次有效记录并标注日期。');}
  try{
   next.holdingsData=await fetchDisclosedHoldings(next);
-  if(next.holdingsData.errors.length){status.errors.push(`重仓证券披露缺少 ${next.holdingsData.errors.map(x=>x.code).join('、')}`);if(previous?.holdingsData)next.holdingsData=previous.holdingsData;}
- }catch(e){next.holdingsData=previous?.holdingsData;status.errors.push(`重仓证券：${e.message}`);}
+  if(next.holdingsData.errors.length){status.errors.push(`重仓证券披露缺少 ${next.holdingsData.errors.map(x=>x.code).join('、')}`);next.warnings.push('部分重仓证券披露未取得；保留上次有效披露并标注原日期。');if(previous?.holdingsData)next.holdingsData=previous.holdingsData;}
+ }catch(e){next.holdingsData=previous?.holdingsData;status.errors.push(`重仓证券：${e.message}`);next.warnings.push('重仓证券披露采集失败；保留上次有效披露并标注原日期。');}
  next.updatedAt=new Date().toISOString();
  await save('snapshot.json',next);
  await save(`history/portfolio/${date}.json`,{collectedAt:next.updatedAt,seriesAsOf:next.seriesAsOf,holdingsAsOf:next.holdingsAsOf,holdings:next.holdings,latest:next.series.at(-1),source:next.source});
- status.wacai='success';status.seriesAsOf=next.seriesAsOf;status.holdingsAsOf=next.holdingsAsOf;status.lastWacaiSuccessAt=next.updatedAt;
+ status.wacai=status.errors.length?'partial':'success';status.seriesAsOf=next.seriesAsOf;status.holdingsAsOf=next.holdingsAsOf;status.lastWacaiSuccessAt=next.updatedAt;
 }catch(e){status.wacai='failed';status.errors.push(`挖财：${e.message}`);status.lastWacaiSuccessAt=previousStatus?.lastWacaiSuccessAt||null;}
 
 const snapshot=await read('snapshot.json');
@@ -79,7 +79,7 @@ status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':stat
 const base=new Date(date+'T12:00:00+08:00');let nextPlannedAt=null;
 for(let i=1;i<=40;i++){const candidate=new Date(base.getTime()+i*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});const trading=isTradingDay(candidate);if(trading===null)break;if(trading){nextPlannedAt=candidate+' 22:00';break;}}
 await save('status.json',status);
-await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):null},refreshRecommended:false});
+await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):status.wacai==='partial'?status.errors.filter(x=>x.startsWith('持仓基金')||x.startsWith('基金净值')||x.startsWith('重仓证券')).join('；'):null},refreshRecommended:false});
 const products=await read('products.json');
 if(products&&status.products==='failed'){products.status={...products.status,outcome:'failed',lastAttemptAt:startedAt,lastError:status.errors.find(x=>x.startsWith('单基产品'))};await save('products.json',products);}
 await save('update-status.json',{...status,nextPlannedAt});
