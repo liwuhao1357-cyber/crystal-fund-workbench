@@ -83,8 +83,8 @@ status.fundOptions=`${optionSuccess}/${optionCodes.length}`;status.optionFailure
 if(bootstrap)await save('bootstrap.json',{attempted:optionCodes.length,succeeded:optionSuccess,failed:optionFailure,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
 status.finishedAt=new Date().toISOString();
 status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':status.errors.length?'partial':'success';
-const base=new Date(date+'T12:00:00+08:00');let nextPlannedAt=null;
-for(let i=1;i<=40;i++){const candidate=new Date(base.getTime()+i*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});const trading=isTradingDay(candidate);if(trading===null)break;if(trading){nextPlannedAt=candidate+' 22:00';break;}}
+const base=new Date(date+'T12:00:00+08:00');let nextPlannedAt=isTradingDay(date)===true&&chinaTime(now).hour<22?date+' 22:00':null;
+if(!nextPlannedAt)for(let i=1;i<=40;i++){const candidate=new Date(base.getTime()+i*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});const trading=isTradingDay(candidate);if(trading===null)break;if(trading){nextPlannedAt=candidate+' 22:00';break;}}
 await save('status.json',status);
 await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):status.wacai==='partial'?status.errors.filter(x=>x.startsWith('挖财')||x.startsWith('持仓基金')||x.startsWith('基金净值')||x.startsWith('重仓证券')).join('；'):null},refreshRecommended:false});
 const products=await read('products.json');
