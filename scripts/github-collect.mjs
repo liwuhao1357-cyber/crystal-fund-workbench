@@ -67,14 +67,14 @@ const pool=JSON.parse(await readFile(new URL('../fund-pool.json',import.meta.url
 if(!Array.isArray(pool.funds)||pool.funds.length!==pool.intersectionCount)throw Error('基金池与交集数量不一致');
 const allCodes=[...new Set(pool.funds.map(x=>x.code).filter(x=>/^\d{6}$/.test(x)))].sort();
 const currentCodes=snapshot.holdings.map(x=>x.code);
-const optionCodes=bootstrap?allCodes:[...new Set([...currentCodes,...allCodes.filter((_,i)=>i%20===Number(date.replaceAll('-',''))%20)])];
+const optionCodes=bootstrap?allCodes:[...new Set([...currentCodes,...allCodes.filter((_,i)=>i%24===hour)])];
 let optionSuccess=0,optionFailure=0,cursor=0;
 async function optionWorker(){while(cursor<optionCodes.length){const code=optionCodes[cursor++];try{
  const url=`https://fund.eastmoney.com/pingzhongdata/${code}.js`;
  const response=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error(`HTTP ${response.status}`);
  const source=await response.text();if(source.length>5_000_000)throw Error('响应过大');
- const data=parseFundOption(source,code,'2026-06-26',snapshot.seriesAsOf);
+ const data=parseFundOption(source,code,'2026-06-26',snapshot.seriesAsOf,date);
  const prior=await read(`fund-options/${code}.json`);
  if(!prior||data.end>=prior.end){await save(`fund-options/${code}.json`,data);optionSuccess++;}
 }catch(e){optionFailure++;if(currentCodes.includes(code))status.errors.push(`持仓基金档案 ${code}：${e.message}`);}}}
