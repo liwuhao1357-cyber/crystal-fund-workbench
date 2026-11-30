@@ -294,7 +294,7 @@ html,body{background:#eff2f6;color:#26384c}
         <button data-page="nonbank-risk" class="nav-btn">风险监控</button>
       </div>
     </nav>
-    <div class="sidebar-bottom"><button data-page="data" class="nav-btn">⚙ <span>数据管理</span></button><p>中国证券市场交易日 · 北京时间 22:00</p></div>
+    <div class="sidebar-bottom"><button data-page="data" class="nav-btn">⚙ <span>数据管理</span></button><p>基金资料按小时轮流核验 · 采集时间见全局监控</p></div>
   </aside>
   <div class="main-area">
     <header class="topbar">
@@ -669,10 +669,6 @@ async function importFile(type,file){if(!file)return;try{const rows=parseCSV(awa
 function exportCSV(name,rows){const csv=rows.map(r=>r.map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(',')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);}
 const STORE='jimi-v04-local';
 state.simDirty=false;state.updating=false;state.lastError=null;state.checkedAt=null;state.snapshot=null;
-const SSE_2026_CLOSED=[['2026-01-01','2026-01-03'],['2026-02-15','2026-02-23'],['2026-04-04','2026-04-06'],['2026-05-01','2026-05-05'],['2026-06-19','2026-06-21'],['2026-09-25','2026-09-27'],['2026-10-01','2026-10-07']];
-function chinaDateParts(value){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(value);return Object.fromEntries(p.map(x=>[x.type,x.value]));}
-function isExchangeDay(date){if(!date.startsWith('2026-'))return false;const n=new Date(date+'T12:00:00+08:00').getUTCDay();return n!==0&&n!==6&&!SSE_2026_CLOSED.some(([a,b])=>date>=a&&date<=b);}
-function nextPlannedCheck(now=new Date()){const p=chinaDateParts(now),today=`${p.year}-${p.month}-${p.day}`;if(p.year!=='2026')return null;for(let offset=0;offset<16;offset++){const x=new Date(Date.parse(today+'T00:00:00+08:00')+offset*86400000),d=chinaDateParts(x),date=`${d.year}-${d.month}-${d.day}`;if(isExchangeDay(date)&&(offset>0||Number(p.hour)<22))return date+' 22:00';}return null;}
 function localTime(value){if(!value)return '尚未联网检查';const d=new Date(value);return Number.isFinite(+d)?d.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'时间未知';}
 function persist(){try{localStorage.setItem(STORE,JSON.stringify({version:4,sim:state.sim,simDirty:state.simDirty,reserve:state.reserve,sales:state.sales,returns:[...state.returns],underlying:[...state.underlying],snapshot:state.snapshot}));}catch{toast('浏览器未能保存草稿，请导出方案留存。');}}
 
