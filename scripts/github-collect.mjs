@@ -8,18 +8,18 @@ import {chinaTime, isTradingDay} from '../lib/trading-calendar.mjs';
 
 const root=new URL('../pages-data/',import.meta.url);
 const file=(name)=>new URL(name,root);
-const now=new Date(),{date}=chinaTime(now);
+const now=new Date(),{date,hour}=chinaTime(now);
 const manual=process.argv.includes('--manual');
 const bootstrap=process.argv.includes('--bootstrap-options');
-if(!manual&&isTradingDay(date)!==true){console.log(`${date} 非已核实交易日，不采集`);process.exit(0);}
 
 async function read(name){try{return JSON.parse(await readFile(file(name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
 async function save(name,data){const target=file(name);await mkdir(new URL('.',target),{recursive:true});await writeFile(target,JSON.stringify(data)+'\n');}
 const previous=await read('snapshot.json');
 const previousStatus=await read('status.json');
-if(!manual&&previousStatus?.lastScheduledDate===date){console.log(`${date} 已计划采集，跳过重复执行`);process.exit(0);}
+const scheduledSlot=`${date} ${String(hour).padStart(2,'0')}:00`;
+if(!manual&&previousStatus?.lastScheduledSlot===scheduledSlot){console.log(`${scheduledSlot} 已计划采集，跳过重复执行`);process.exit(0);}
 const startedAt=now.toISOString();
-const status={date,lastScheduledDate:manual?previousStatus?.lastScheduledDate||null:date,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',errors:[]};
+const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||null:scheduledSlot,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',errors:[]};
 await save('status.json',status);
 
 try{
@@ -83,8 +83,9 @@ status.fundOptions=`${optionSuccess}/${optionCodes.length}`;status.optionFailure
 if(bootstrap)await save('bootstrap.json',{attempted:optionCodes.length,succeeded:optionSuccess,failed:optionFailure,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
 status.finishedAt=new Date().toISOString();
 status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':status.errors.length?'partial':'success';
-const base=new Date(date+'T12:00:00+08:00');let nextPlannedAt=isTradingDay(date)===true&&chinaTime(now).hour<22?date+' 22:00':null;
-if(!nextPlannedAt)for(let i=1;i<=40;i++){const candidate=new Date(base.getTime()+i*86400000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});const trading=isTradingDay(candidate);if(trading===null)break;if(trading){nextPlannedAt=candidate+' 22:00';break;}}
+const nextHour=new Date(now.getTime()+3600000);
+const nextSlot=chinaTime(nextHour);
+const nextPlannedAt=chinaTime(now).minute<17?`${date} ${String(hour).padStart(2,'0')}:17`:`${nextSlot.date} ${String(nextSlot.hour).padStart(2,'0')}:17`;
 await save('status.json',status);
 await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):status.wacai==='partial'?status.errors.filter(x=>x.startsWith('挖财')||x.startsWith('持仓基金')||x.startsWith('基金净值')||x.startsWith('重仓证券')).join('；'):null},refreshRecommended:false});
 const products=await read('products.json');
