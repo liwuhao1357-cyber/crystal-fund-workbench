@@ -10,9 +10,12 @@ test('23:00 run and later checks belong to the same China calendar day',()=>{
 });
 
 test('backup skips a complete run but retries an incomplete run',()=>{
- const done={lastScheduledSlot:'2026-12-01',wacai:'partial',products:'success',optionFailures:0};
+ const done={lastScheduledSlot:'2026-12-01',outcome:'success',wacai:'success',products:'success',optionFailures:0};
  assert.equal(alreadyCollected(done,'2026-12-01'),true);
+ assert.equal(alreadyCollected({...done,outcome:'partial'},'2026-12-01'),false);
+ assert.equal(alreadyCollected({...done,wacai:'partial',outcome:'partial'},'2026-12-01'),false);
  assert.equal(alreadyCollected({...done,wacai:'failed'},'2026-12-01'),false);
+ assert.equal(alreadyCollected({...done,products:'failed'},'2026-12-01'),false);
  assert.equal(alreadyCollected({...done,optionFailures:1},'2026-12-01'),false);
  assert.equal(alreadyCollected(done,'2026-12-02'),false);
 });
