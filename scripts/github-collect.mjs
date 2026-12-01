@@ -5,6 +5,7 @@ import {fetchHoldings as fetchDisclosedHoldings} from '../lib/holdings-data.mjs'
 import {fetchProducts} from '../lib/product-data.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay} from '../lib/trading-calendar.mjs';
+import {collectionDate, nextCollectionAt, alreadyCollected} from '../lib/collection-schedule.mjs';
 
 const root=new URL('../pages-data/',import.meta.url);
 const file=(name)=>new URL(name,root);
@@ -16,10 +17,10 @@ async function read(name){try{return JSON.parse(await readFile(file(name),'utf8'
 async function save(name,data){const target=file(name);await mkdir(new URL('.',target),{recursive:true});await writeFile(target,JSON.stringify(data)+'\n');}
 const previous=await read('snapshot.json');
 const previousStatus=await read('status.json');
-const scheduledSlot=`${date} ${String(hour).padStart(2,'0')}:00`;
-if(!manual&&previousStatus?.lastScheduledSlot===scheduledSlot){console.log(`${scheduledSlot} 已计划采集，跳过重复执行`);process.exit(0);}
+const scheduledDate=manual?date:collectionDate(now);
+if(!manual&&alreadyCollected(previousStatus,scheduledDate)){console.log(`${scheduledDate} 已完成全池核验，漏跑检查无需重复采集`);process.exit(0);}
 const startedAt=now.toISOString();
-const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||null:scheduledSlot,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',errors:[]};
+const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||null:scheduledDate,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',errors:[]};
 await save('status.json',status);
 
 try{
@@ -36,13 +37,13 @@ try{
  }catch(e){next.holdingsData=previous?.holdingsData;status.errors.push(`重仓证券：${e.message}`);next.warnings.push('重仓证券披露采集失败；保留上次有效披露并标注原日期。');}
  next.updatedAt=new Date().toISOString();
  let expected=new Date(date+'T12:00:00+08:00');
- if(chinaTime(now).hour<22||isTradingDay(date)!==true)expected=new Date(expected.getTime()-86400000);
+ if(hour<23||isTradingDay(date)!==true)expected=new Date(expected.getTime()-86400000);
  for(let i=0;i<12;i++,expected=new Date(expected.getTime()-86400000)){
   const candidate=expected.toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
   if(isTradingDay(candidate)===true){if(next.seriesAsOf<candidate){const warning=`挖财组合收益仅披露至 ${next.seriesAsOf}，最近已完成交易日为 ${candidate}；继续展示已核实数据。`;status.errors.push(warning);next.warnings.push(warning);}break;}
  }
  await save('snapshot.json',next);
- await save(`history/portfolio/${date}.json`,{collectedAt:next.updatedAt,seriesAsOf:next.seriesAsOf,holdingsAsOf:next.holdingsAsOf,holdings:next.holdings,latest:next.series.at(-1),source:next.source});
+ await save(`history/portfolio/${manual?date:scheduledDate}.json`,{collectedAt:next.updatedAt,seriesAsOf:next.seriesAsOf,holdingsAsOf:next.holdingsAsOf,holdings:next.holdings,latest:next.series.at(-1),source:next.source});
  status.wacai=status.errors.length?'partial':'success';status.seriesAsOf=next.seriesAsOf;status.holdingsAsOf=next.holdingsAsOf;status.lastWacaiSuccessAt=next.updatedAt;
 }catch(e){status.wacai='failed';status.errors.push(`挖财：${e.message}`);status.lastWacaiSuccessAt=previousStatus?.lastWacaiSuccessAt||null;}
 
@@ -54,7 +55,7 @@ try{
  const prior=await read('products.json');
  for(const [code,fund] of Object.entries(result.funds))if(prior?.snapshot?.funds?.[code]?.rows?.at(-1)?.date>fund.rows.at(-1).date)throw Error(`${code} 日期倒退`);
  await save('products.json',{snapshot:result,status:{outcome:'success',lastAttemptAt:startedAt,lastSuccessAt:result.fetchedAt,lastError:null}});
- await save(`history/products/${date}.json`,{fetchedAt:result.fetchedAt,asOf:result.asOf,funds:Object.fromEntries(Object.entries(result.funds).map(([code,f])=>[code,f.rows.at(-1).date]))});
+ await save(`history/products/${manual?date:scheduledDate}.json`,{fetchedAt:result.fetchedAt,asOf:result.asOf,funds:Object.fromEntries(Object.entries(result.funds).map(([code,f])=>[code,f.rows.at(-1).date]))});
  status.products='success';status.lastProductsSuccessAt=result.fetchedAt;
 }catch(e){status.products='failed';status.errors.push(`单基产品：${e.message}`);status.lastProductsSuccessAt=previousStatus?.lastProductsSuccessAt||null;}
 
@@ -67,7 +68,7 @@ const pool=JSON.parse(await readFile(new URL('../fund-pool.json',import.meta.url
 if(!Array.isArray(pool.funds)||pool.funds.length!==pool.intersectionCount)throw Error('基金池与交集数量不一致');
 const allCodes=[...new Set(pool.funds.map(x=>x.code).filter(x=>/^\d{6}$/.test(x)))].sort();
 const currentCodes=snapshot.holdings.map(x=>x.code);
-const optionCodes=bootstrap?allCodes:[...new Set([...currentCodes,...allCodes.filter((_,i)=>i%24===hour)])];
+const optionCodes=allCodes;
 let optionSuccess=0,optionFailure=0,cursor=0;
 async function optionWorker(){while(cursor<optionCodes.length){const code=optionCodes[cursor++];try{
  const url=`https://fund.eastmoney.com/pingzhongdata/${code}.js`;
@@ -83,9 +84,7 @@ status.fundOptions=`${optionSuccess}/${optionCodes.length}`;status.optionFailure
 if(bootstrap)await save('bootstrap.json',{attempted:optionCodes.length,succeeded:optionSuccess,failed:optionFailure,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
 status.finishedAt=new Date().toISOString();
 status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':status.errors.length?'partial':'success';
-const nextHour=new Date(now.getTime()+3600000);
-const nextSlot=chinaTime(nextHour);
-const nextPlannedAt=chinaTime(now).minute<17?`${date} ${String(hour).padStart(2,'0')}:17`:`${nextSlot.date} ${String(nextSlot.hour).padStart(2,'0')}:17`;
+const nextPlannedAt=nextCollectionAt(now);
 await save('status.json',status);
 await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):status.wacai==='partial'?status.errors.filter(x=>x.startsWith('挖财')||x.startsWith('持仓基金')||x.startsWith('基金净值')||x.startsWith('重仓证券')).join('；'):null},refreshRecommended:false});
 const products=await read('products.json');
