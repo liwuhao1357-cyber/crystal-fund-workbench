@@ -26,6 +26,8 @@ await save('status.json',status);
 try{
  const next=await createWacaiClient({ttlMs:0,timeoutMs:20000}).getSnapshot({force:true});
  if(previous&&next.seriesAsOf<previous.seriesAsOf)throw Error('官方收益日期早于上次有效记录');
+ const navByDate=new Map([...(previous?.measuredNavHistory||[previous?.measuredNav].filter(Boolean)),...(next.measuredNavHistory||[])].filter(Boolean).map(row=>[row.date,row]));
+ next.measuredNavHistory=[...navByDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
  const priorFundData=previous?.fundData;
  try{
   next.fundData=await fetchFundData(next);

@@ -31,5 +31,6 @@ for(const [from,to] of [['/api/products','data/products.json'],['/api/snapshot',
 workbench=workbench.replace('/api/etf-holdings?code=${p.etf}','data/etf-holdings/${p.etf}.json');
 if(workbench.includes('/api/'))throw Error('工作台仍有动态接口，停止构建');
 await writeFile(resolve(output,'workbench.js'),workbench);
+await cp(resolve(root,'public/addition-cost.js'),resolve(output,'addition-cost.js'));
 await writeFile(resolve(output,'.nojekyll'),'');
 console.log(`GitHub Pages 构建完成：${snapshot.seriesAsOf}，${snapshot.holdings.length} 只持仓基金`);
