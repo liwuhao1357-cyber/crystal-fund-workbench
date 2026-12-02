@@ -19,6 +19,7 @@ async function save(name,data){const target=file(name);await mkdir(new URL('.',t
 const previous=await read('snapshot.json');
 const previousStatus=await read('status.json');
 const scheduledDate=manual?date:collectionDate(now);
+if(!manual&&isTradingDay(scheduledDate)!==true){console.log(`${scheduledDate} 非已核验交易日，不进行计划采集`);process.exit(0);}
 if(!manual&&alreadyCollected(previousStatus,scheduledDate)){console.log(`${scheduledDate} 已完成全池核验，漏跑检查无需重复采集`);process.exit(0);}
 const startedAt=now.toISOString();
 const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||null:scheduledDate,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',tradingCalendar:isTradingDay(date)===null?'unverified':'verified',calendarVerifiedThrough:VERIFIED_TRADING_CALENDAR_THROUGH,errors:[]};
@@ -92,5 +93,5 @@ await save('status.json',status);
 await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:status.lastWacaiSuccessAt,lastError:status.wacai==='failed'?status.errors.find(x=>x.startsWith('挖财')):status.wacai==='partial'?status.errors.filter(x=>x.startsWith('挖财')||x.startsWith('持仓基金')||x.startsWith('基金净值')||x.startsWith('重仓证券')).join('；'):null},refreshRecommended:false});
 const products=await read('products.json');
 if(products&&status.products==='failed'){products.status={...products.status,outcome:'failed',lastAttemptAt:startedAt,lastError:status.errors.find(x=>x.startsWith('单基产品'))};await save('products.json',products);}
-await save('update-status.json',{...status,nextPlannedAt});
+await save('update-status.json',{...status,nextPlannedAt:nextPlannedAt||'待核验交易日历'});
 console.log(JSON.stringify({date,outcome:status.outcome,seriesAsOf:status.seriesAsOf,products:status.products,fundOptions:status.fundOptions,optionFailures:status.optionFailures}));
