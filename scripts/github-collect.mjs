@@ -1,11 +1,12 @@
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {createWacaiClient} from '../lib/wacai.mjs';
+import {extendOfficialSeries} from '../lib/wacai-history.mjs';
 import {fetchFundData, parseFundOption} from '../lib/fund-data.mjs';
 import {fetchHoldings as fetchDisclosedHoldings} from '../lib/holdings-data.mjs';
 import {fetchProducts} from '../lib/product-data.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay, VERIFIED_TRADING_CALENDAR_THROUGH} from '../lib/trading-calendar.mjs';
-import {collectionDate, nextCollectionAt, alreadyCollected} from '../lib/collection-schedule.mjs';
+import {collectionDate, nextCollectionAt, alreadyCollected, tradingDaysAfter} from '../lib/collection-schedule.mjs';
 
 const root=new URL('../pages-data/',import.meta.url);
 const file=(name)=>new URL(name,root);
@@ -24,7 +25,7 @@ const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||n
 await save('status.json',status);
 
 try{
- const next=await createWacaiClient({ttlMs:0,timeoutMs:20000}).getSnapshot({force:true});
+ const next=extendOfficialSeries(previous,await createWacaiClient({ttlMs:0,timeoutMs:20000}).getSnapshot({force:true}));
  if(previous&&next.seriesAsOf<previous.seriesAsOf)throw Error('官方收益日期早于上次有效记录');
  const navByDate=new Map([...(previous?.measuredNavHistory||[previous?.measuredNav].filter(Boolean)),...(next.measuredNavHistory||[])].filter(Boolean).map(row=>[row.date,row]));
  next.measuredNavHistory=[...navByDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
@@ -42,7 +43,7 @@ try{
  if(hour<23||isTradingDay(date)!==true)expected=new Date(expected.getTime()-86400000);
  for(let i=0;i<12;i++,expected=new Date(expected.getTime()-86400000)){
   const candidate=expected.toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
-  if(isTradingDay(candidate)===true){if(next.seriesAsOf<candidate){const warning=`挖财组合收益仅披露至 ${next.seriesAsOf}，最近已完成交易日为 ${candidate}；继续展示已核实数据。`;status.wacaiSourceLag=true;status.errors.push(warning);next.warnings.push(warning);}break;}
+  if(isTradingDay(candidate)===true){if(tradingDaysAfter(next.seriesAsOf,candidate)>1){const warning=`挖财组合收益仅披露至 ${next.seriesAsOf}，最近已完成交易日为 ${candidate}；继续展示已核实数据。`;status.wacaiSourceLag=true;status.errors.push(warning);next.warnings.push(warning);}break;}
  }
  await save('snapshot.json',next);
  await save(`history/portfolio/${manual?date:scheduledDate}.json`,{collectedAt:next.updatedAt,seriesAsOf:next.seriesAsOf,holdingsAsOf:next.holdingsAsOf,holdings:next.holdings,latest:next.series.at(-1),source:next.source});

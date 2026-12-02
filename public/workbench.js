@@ -10,7 +10,7 @@ window.CrystalWorkbench=(()=>{
  const number=(x,n=2)=>Number.isFinite(x)?x.toFixed(n):'—';
  const localTime=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'尚未记录';
  const outcome=x=>({success:'成功',failed:'失败',running:'执行中',partial:'部分完成',dispatched:'已启动采集','never-run':'尚未执行',cooldown:'间隔保护'})[x]||'尚未记录';
- const dateAt=(date,months)=>{const d=new Date(date+'T12:00:00+08:00');d.setUTCMonth(d.getUTCMonth()-months);return d.toISOString().slice(0,10);};
+ const dateAt=(date,months)=>{const [year,month,day]=date.split('-').map(Number),target=new Date(Date.UTC(year,month-1-months,1)),lastDay=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();return `${target.getUTCFullYear()}-${String(target.getUTCMonth()+1).padStart(2,'0')}-${String(Math.min(day,lastDay)).padStart(2,'0')}`;};
  const filter=(rows,end)=>{if(!rows?.length)return [];const last=end||(S.range==='custom'&&S.to)||rows.at(-1).date,first=S.range==='custom'?(S.from||'0000-01-01'):S.range==='1m'?dateAt(last,1):S.range==='3m'?dateAt(last,3):S.range==='6m'?dateAt(last,6):S.range==='ytd'?last.slice(0,4)+'-01-01':S.range==='1y'?dateAt(last,12):'0000-01-01';return rows.filter(x=>x.date>=first&&x.date<=last);};
  const wealthRows=(fund)=>fund?.rows?.map(x=>({date:x.date,wealth:x.wealth}))||[];
  const portfolioRows=(D)=>D.curve?.map(x=>({date:x.date,wealth:x.fund}))||[];
@@ -35,7 +35,7 @@ window.CrystalWorkbench=(()=>{
   const combo=filter(portfolioRows(D)),media=filter(wealthRows(fund('004753'))),nonbank=filter(wealthRows(fund('020501')));
   const comboAll=portfolioRows(D),comboDaily=new Map(comboAll.slice(1).map((row,i)=>[row.date,(row.wealth/comboAll[i].wealth-1)*100]));
   const fundDaily=code=>new Map((fund(code)?.rows||[]).map(row=>[row.date,row.dailyPct]));
-  const series=[{name:'基米进取',color:'#3667ac',rows:combo,dailyByDate:comboDaily},{name:'传媒基金',color:'#9a6c32',rows:media,dailyByDate:fundDaily('004753')},{name:'港股非银基金',color:'#626b96',rows:nonbank,dailyByDate:fundDaily('020501')}];
+  const series=[{name:'基米进取',color:'#3667ac',rows:combo,allRows:comboAll,dailyByDate:comboDaily},{name:'传媒基金',color:'#9a6c32',rows:media,allRows:wealthRows(fund('004753')),dailyByDate:fundDaily('004753')},{name:'港股非银基金',color:'#626b96',rows:nonbank,allRows:wealthRows(fund('020501')),dailyByDate:fundDaily('020501')}];
   const ids=['portfolio','004753','020501'];
   const additionsFor=id=>S.additions.filter(row=>row.product===id);
   const costFor=id=>{if(!S.costEngine)return {rows:[],totalUnits:0,cost:null};const combo=id==='portfolio',original=combo?(S.comboSnapshot?.measuredNavHistory||[]):(fund(id)?.rows||[]).map(row=>({date:row.date,value:row.unitNav})),derived=combo?S.costEngine.derivedPortfolioNav(S.comboSnapshot):null;const raw=combo?(derived||original):original;const calendar=combo?(S.comboSnapshot?.series||[]).map(row=>row.date):[...new Set(Object.values(S.data?.funds||{}).flatMap(f=>(f.rows||[]).map(row=>row.date)))].sort();const latest=combo?S.comboSnapshot?.measuredNav:raw.at(-1);return {...S.costEngine.evaluate(additionsFor(id),raw,calendar,{parts:combo?9:3,latest}),derived:combo&&Boolean(derived)};};
@@ -45,7 +45,7 @@ window.CrystalWorkbench=(()=>{
   const full=common(series);
   const combined=card('全部产品累计收益率对比',full?draw('wb-global-all','三产品共同区间收益对比',full.dates,full.lines,'仅使用三个产品共有交易日；同一起点归零。'):'<p class="wb-specific">三个产品的共同交易日数据尚未齐备。</p>',full?`${full.dates[0]} 至 ${full.dates.at(-1)}`:'');
   const periods=[['近一月',r=>periodReturn(r,1)],['近三月',r=>periodReturn(r,3)],['近半年',r=>periodReturn(r,6)],['今年以来',yearReturn],['近一年',r=>periodReturn(r,12)]];
-  const table=card('产品阶段业绩',`<div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th>${periods.map(x=>`<th class="number">${x[0]}</th>`).join('')}<th>数据日期</th></tr></thead><tbody>${series.map(s=>`<tr><td>${s.name}</td>${periods.map(x=>`<td class="number wb-return">${pct(x[1](s.rows))}</td>`).join('')}<td>${s.rows.at(-1)?.date||'—'}</td></tr>`).join('')}</tbody></table></div><p class="tiny">各产品阶段收益按各自可用日期计算；组合原始起点 ${D.begin}，单基金使用天天基金复权日收益序列。</p>`);
+  const table=card('产品阶段业绩',`<div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th>${periods.map(x=>`<th class="number">${x[0]}</th>`).join('')}<th>数据日期</th></tr></thead><tbody>${series.map(s=>`<tr><td>${s.name}</td>${periods.map(x=>`<td class="number wb-return">${pct(x[1](s.allRows))}</td>`).join('')}<td>${s.allRows.at(-1)?.date||'—'}</td></tr>`).join('')}</tbody></table></div><p class="tiny">各产品阶段收益按各自可用日期计算；组合原始起点 ${D.begin}，单基金使用天天基金复权日收益序列。</p>`);
   const collectedAt=S.schedule?.finishedAt||S.schedule?.startedAt;
   const status=`<div class="wb-global-status"><span>基米进取收益截至 <b>${esc(D.date)}</b></span><span>传媒基金净值截至 <b>${esc(fund('004753')?.rows.at(-1)?.date||'—')}</b></span><span>港股非银基金净值截至 <b>${esc(fund('020501')?.rows.at(-1)?.date||'—')}</b></span><span>上次采集 <b>${esc(localTime(collectedAt))}</b>（北京时间）</span></div>`;
   const portfolioRemaining=Math.max(0,9-costs.portfolio.totalUnits);
