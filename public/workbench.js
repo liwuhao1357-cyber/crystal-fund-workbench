@@ -20,6 +20,13 @@ window.CrystalWorkbench=(()=>{
  const chart=(id,label,series,draw,note,markers=[])=>{const data=common(series);if(!data)return `<p class="wb-specific">${esc(label)}：数据日期没有足够共同交集。</p>`;if(markers.length)queueMicrotask(()=>annotate(id,markers,data.dates));return draw(id,label,data.dates,data.lines.map((line,i)=>({...line,dailyValues:data.dates.map(date=>series[i].dailyByDate?.get(date)??null)})),note);};
  const fund=(code)=>S.data?.funds?.[code];
  const product=(id)=>products.find(x=>x.id===id);
+ // 广发基金 2026 年三季报 §5.1：占基金总资产比例。只在页面数据仍属同一报告期时使用。
+ const verifiedAssetReports={
+  '004753':{date:'2026-09-30',totalAssets:12.9803206109,items:[['目标ETF投资',92.68],['股票',0.99],['债券',1.92],['银行存款及结算备付金',3.91],['其他资产',0.50]],source:'https://www.gffunds.com.cn/jjgg/dqgg/202610/P020261027329996051192.pdf'},
+  '512980':{date:'2026-09-30',totalAssets:47.9230588471,items:[['股票',97.34],['银行存款及结算备付金',1.08],['其他资产',1.58]],source:'https://www.gffunds.com.cn/jjgg/dqgg/202610/P020261027329996854335.pdf'},
+  '020501':{date:'2026-09-30',totalAssets:12.3351888569,items:[['目标ETF投资',94.24],['债券',0.40],['银行存款及结算备付金',5.18],['其他资产',0.19]],source:'https://www.gffunds.com.cn/jjgg/dqgg/202610/P020261027329992779665.pdf'},
+  '513750':{date:'2026-09-30',totalAssets:115.1488190940,items:[['股票',94.54],['银行存款及结算备付金',3.55],['其他资产',1.91]],source:'https://www.gffunds.com.cn/jjgg/dqgg/202610/P020261027329993599985.pdf'}
+ };
  const navButtons=()=>`<div class="wb-range" aria-label="图表时间区间">${[['1m','近一月'],['3m','近三月'],['6m','近半年'],['ytd','今年以来'],['1y','近一年'],['all','全部']].map(([k,t])=>`<button type="button" data-wb-range="${k}" class="${S.range===k?'active':''}">${t}</button>`).join('')}<label>自定义 <input type="date" data-wb-date="from" value="${esc(S.from)}" aria-label="起始日期"></label><span>—</span><input type="date" data-wb-date="to" value="${esc(S.to)}" aria-label="结束日期"></div>`;
  const periodReturn=(rows,months)=>{if(!rows?.length)return null;const end=rows.at(-1),start=rows.find(x=>x.date>=dateAt(end.date,months));return start?(end.wealth/start.wealth-1)*100:null;};
  const yearReturn=rows=>{if(!rows?.length)return null;const last=rows.at(-1),start=rows.find(x=>x.date>=last.date.slice(0,4)+'-01-01');return start?(last.wealth/start.wealth-1)*100:null;};
@@ -63,10 +70,11 @@ window.CrystalWorkbench=(()=>{
  }
  function singleAssets(p,draw){
   const f=fund(p.code),etf=fund(p.etf),h=S.holdings[p.etf];if(!f||!etf)return specific(p.code);
-  const fa=f.allocation.at(-1),ea=etf.allocation.at(-1),alloc=(a,name)=>card(name,a?`<div class="wb-allocation">${a.items.filter(x=>x.value>0).map(x=>`<div><span>${esc(x.name)}</span><strong>${number(x.value)}%</strong></div>`).join('')}</div><p class="tiny">披露净资产 ${number(a.netAssets)} 亿元；配置项目按原来源披露，不强制凑至100%。</p>`:'<p class="wb-specific">配置报告尚未采集。</p>',a?.date||'');
+  const fa=f.allocation.at(-1),ea=etf.allocation.at(-1);
+  const alloc=(code,a,name)=>{const report=verifiedAssetReports[code];if(report&&report.date===a?.date)return card(name,`<p class="tiny">按基金总资产计算；${code===p.code?'包含目标ETF投资。':'包含全部披露类别。'}</p><div class="wb-allocation">${report.items.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${number(value)}%</strong></div>`).join('')}</div><p class="tiny">披露总资产 ${number(report.totalAssets)} 亿元；分项四舍五入可能相差0.01个百分点。<a href="${report.source}" target="_blank" rel="noopener">查看广发基金季度报告 ↗</a></p>`,report.date);return card(name,a?`<div class="wb-allocation">${a.items.filter(x=>x.value>0).map(x=>`<div><span>${esc(x.name)}</span><strong>${number(x.value)}%</strong></div>`).join('')}</div><p class="tiny">以上仅为数据源列出的部分项目，均占基金净资产；${code===p.code?'未包含目标ETF投资，':'未包含其他资产，'}不能当作完整资产配置或相加为100%。披露净资产 ${number(a.netAssets)} 亿元。<a href="${a.sourceUrl||`https://fund.eastmoney.com/${code}.html`}" target="_blank" rel="noopener">查看数据源 ↗</a></p>`:'<p class="wb-specific">该期完整资产配置尚未核验。</p>',a?.date||'');};
   const top=h?.rows?.slice(0,10)||[],sum=n=>top.slice(0,n).reduce((a,x)=>a+x.weight,0);
   const holdings=h?card('目标ETF已披露股票持仓',`<div class="wb-stats wb-stats-3">${stat('第一大股票',number(sum(1))+'%')}${stat('前五大合计',number(sum(5))+'%')}${stat('前十大合计',number(sum(10))+'%')}</div><div class="table-wrap"><table class="data-table"><thead><tr><th>代码</th><th>证券</th><th class="number">占基金净值</th><th class="number">持股（万股）</th><th class="number">市值（万元）</th></tr></thead><tbody>${h.rows.map(x=>`<tr><td>${x.code}</td><td>${esc(x.name)}</td><td class="number">${number(x.weight)}%</td><td class="number">${number(x.sharesWan)}</td><td class="number">${number(x.valueWan)}</td></tr>`).join('')}</tbody></table></div><p class="tiny">${esc(h.scope)}；不代表全部底层持仓。<a href="${h.sourceUrl}" target="_blank" rel="noopener">查看原始披露 ↗</a></p>`,h.date):'';
-  return `<div class="wb-title"><div><small>${p.code} → ${p.etf}</small><h1>${p.label} · 底层资产分析</h1><p>联接基金与目标ETF分别展示，均以披露报告期为准</p></div></div><div class="wb-grid">${alloc(fa,'联接基金资产配置')}${alloc(ea,'目标ETF资产配置')}</div>${holdings}`;
+  return `<div class="wb-title"><div><small>${p.code} → ${p.etf}</small><h1>${p.label} · 底层资产分析</h1><p>联接基金与目标ETF分别展示，均以披露报告期为准</p></div></div><div class="wb-grid">${alloc(p.code,fa,'联接基金资产配置')}${alloc(p.etf,ea,'目标ETF资产配置')}</div>${holdings}`;
  }
  function singleCapital(p,draw){
   const f=fund(p.code),etf=fund(p.etf);if(!f||!etf)return specific(p.code);
