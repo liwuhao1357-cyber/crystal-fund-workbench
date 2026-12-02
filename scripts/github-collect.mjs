@@ -6,7 +6,7 @@ import {fetchHoldings as fetchDisclosedHoldings} from '../lib/holdings-data.mjs'
 import {fetchProducts} from '../lib/product-data.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay, VERIFIED_TRADING_CALENDAR_THROUGH} from '../lib/trading-calendar.mjs';
-import {collectionDate, nextCollectionAt, alreadyCollected, tradingDaysAfter} from '../lib/collection-schedule.mjs';
+import {collectionDate, nextCollectionAt, alreadyCollected, tradingDaysAfter, planFundOptionCollection, fundOptionFailure} from '../lib/collection-schedule.mjs';
 
 const root=new URL('../pages-data/',import.meta.url);
 const file=(name)=>new URL(name,root);
@@ -72,8 +72,11 @@ const pool=JSON.parse(await readFile(new URL('../fund-pool.json',import.meta.url
 if(!Array.isArray(pool.funds)||pool.funds.length!==pool.intersectionCount)throw Error('基金池与交集数量不一致');
 const allCodes=[...new Set(pool.funds.map(x=>x.code).filter(x=>/^\d{6}$/.test(x)))].sort();
 const currentCodes=snapshot.holdings.map(x=>x.code);
-const optionCodes=allCodes;
-let optionSuccess=0,optionFailure=0,cursor=0;
+const plan=planFundOptionCollection(allCodes,previousStatus,scheduledDate,snapshot.seriesAsOf,{manual});
+const optionCodes=plan.codes;
+const priorFailures=new Map((plan.retryOnly?previousStatus.optionFailureDetails:[]).map(x=>[x.code,x]));
+const optionFailureDetails=[];
+let optionSuccess=plan.reused,cursor=0;
 async function optionWorker(){while(cursor<optionCodes.length){const code=optionCodes[cursor++];try{
  const url=`https://fund.eastmoney.com/pingzhongdata/${code}.js`;
  const response=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(20000)});
@@ -81,11 +84,21 @@ async function optionWorker(){while(cursor<optionCodes.length){const code=option
  const source=await response.text();if(source.length>5_000_000)throw Error('响应过大');
  const data=parseFundOption(source,code,'2026-06-26',snapshot.seriesAsOf,date);
  const prior=await read(`fund-options/${code}.json`);
- if(!prior||data.end>=prior.end){await save(`fund-options/${code}.json`,data);optionSuccess++;}
-}catch(e){optionFailure++;if(currentCodes.includes(code))status.errors.push(`持仓基金档案 ${code}：${e.message}`);}}}
+ if(!prior||data.end>=prior.end)await save(`fund-options/${code}.json`,data);
+ optionSuccess++;
+}catch(e){optionFailureDetails.push(fundOptionFailure(code,e,new Date().toISOString(),priorFailures.get(code)));if(currentCodes.includes(code))status.errors.push(`持仓基金档案 ${code}：${e.message}`);}}}
 await Promise.all([optionWorker(),optionWorker()]);
-status.fundOptions=`${optionSuccess}/${optionCodes.length}`;status.optionFailures=optionFailure;
-if(bootstrap)await save('bootstrap.json',{attempted:optionCodes.length,succeeded:optionSuccess,failed:optionFailure,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
+optionFailureDetails.sort((a,b)=>a.code.localeCompare(b.code));
+status.fundOptions=`${optionSuccess}/${allCodes.length}`;
+status.optionFailures=optionFailureDetails.length;
+status.optionFailureDetails=optionFailureDetails;
+status.optionCollectionSlot=scheduledDate;
+status.optionCollectionAsOf=snapshot.seriesAsOf;
+status.optionCollectionComplete=optionSuccess+optionFailureDetails.length===allCodes.length;
+status.optionAttempted=optionCodes.length;
+status.optionReused=plan.reused;
+if(optionFailureDetails.length)status.errors.push(`基金池档案 ${optionFailureDetails.length} 只读取失败；代码、时间和原因已记录`);
+if(bootstrap)await save('bootstrap.json',{attempted:allCodes.length,succeeded:optionSuccess,failed:optionFailureDetails.length,finishedAt:new Date().toISOString(),source:'天天基金公开历史数据'});
 status.finishedAt=new Date().toISOString();
 status.outcome=status.wacai==='failed'&&status.products==='failed'?'failed':status.errors.length?'partial':'success';
 const nextPlannedAt=nextCollectionAt(now);
