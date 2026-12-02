@@ -30,3 +30,13 @@ test('natural month subtraction clamps month end and leap day',()=>{
  assert.equal(app.dateAt('2024-03-31',1),'2024-02-29');
  assert.equal(app.dateAt('2026-12-01',1),'2026-11-01');
 });
+
+test('global and single fund date filters stay independent',()=>{
+ app.S.range='1m';app.render('global',D,draw);
+ app.render('media-overview',D,draw);assert.equal(app.S.range,'1y');
+ app.S.range='3m';app.S.historyFrom='2025-01-01';app.render('media-overview',D,draw);
+ app.render('nonbank-overview',D,draw);assert.equal(app.S.range,'1y');assert.equal(app.S.historyFrom,'');
+ app.S.range='all';app.render('nonbank-overview',D,draw);
+ app.render('media-overview',D,draw);assert.equal(app.S.range,'3m');assert.equal(app.S.historyFrom,'2025-01-01');
+ app.render('global',D,draw);assert.equal(app.S.range,'1m');
+});

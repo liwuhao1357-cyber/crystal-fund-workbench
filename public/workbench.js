@@ -1,6 +1,6 @@
 window.CrystalWorkbench=(()=>{
  const products=[{id:'media',label:'传媒基金',code:'004753',etf:'512980',name:'广发中证传媒ETF联接C'},{id:'nonbank',label:'港股非银基金',code:'020501',etf:'513750',name:'广发中证港股通非银ETF发起式联接C'}];
- const S={data:null,status:null,error:null,holdings:{},range:'1y',from:'',to:'',historyFrom:'',historyTo:'',historyPage:1,historyDesc:true,additions:[]};
+ const S={data:null,status:null,error:null,holdings:{},range:'1y',from:'',to:'',historyFrom:'',historyTo:'',historyPage:1,historyDesc:true,pageFilters:{},activeFilterKey:null,additions:[]};
  try{const saved=JSON.parse(localStorage.getItem('crystal-additions-v1')||'[]');if(Array.isArray(saved))S.additions=saved;}catch{}
  document.head.insertAdjacentHTML('beforeend',`<style>.wb-addition-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 2px;padding:9px 11px;background:#f5f9fc;border:1px solid #e0eaf2;border-radius:7px;color:#5e7286;font-size:11px}.wb-addition-summary strong{color:#243e59;font-size:12px}.wb-addition-summary button,.wb-addition-row button{border:0;background:none;color:#2d62ae;cursor:pointer}.wb-addition-pending{font-size:10px;color:#8b7862;margin:4px 0}.wb-addition-form{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.wb-addition-form label{display:grid;gap:5px;color:#72879b;font-size:11px}.wb-addition-form input,.wb-addition-form select{border:1px solid #d6e1ed;border-radius:6px;background:white;padding:7px 9px;color:#29435b;font:inherit;min-height:34px}.wb-addition-form button{border:0;border-radius:6px;background:#2d62ae;color:#fff;padding:9px 14px;cursor:pointer}.wb-addition-row{display:flex;justify-content:space-between;gap:10px;border-top:1px solid #edf1f5;padding:9px 0;font-size:11px;color:#34506b}.wb-addition-empty{display:block;padding:12px 0;color:#8a9bac;font-size:11px}#wb-addition-records{margin-top:12px}</style>`);
  document.head.insertAdjacentHTML('beforeend',`<style>.wb-addition-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}.wb-addition-summary strong{font-size:13px}.wb-addition-summary button{justify-self:end}.wb-addition-summary .wb-addition-impact{color:#6a7e91}.wb-addition-summary .wb-addition-impact b{color:#263e55}.wb-addition-row span:last-of-type{margin-left:auto;font-variant-numeric:tabular-nums}.wb-addition-row button{margin-left:8px}@media(max-width:650px){.wb-addition-summary{grid-template-columns:1fr}.wb-addition-summary button{justify-self:start}}</style>`);
@@ -130,7 +130,17 @@ window.CrystalWorkbench=(()=>{
   await Promise.allSettled(products.map(async p=>{try{S.holdings[p.etf]=await fetchJSON(`/api/etf-holdings?code=${p.etf}`);}catch{}}));
   update();
  }
- function render(page,D,draw){if(page==='global')return global(D,draw);if(page==='data')return dataPage(D);const [id,section]=page.split('-'),p=product(id);if(!p)return '';if(section==='overview')return singleOverview(p,draw);if(section==='assets')return singleAssets(p,draw);if(section==='capital')return singleCapital(p,draw);if(section==='risk')return singleRisk(p,draw);return '';}
+ function render(page,D,draw){
+  const key=page==='global'?'global':page.startsWith('media-')?'media':page.startsWith('nonbank-')?'nonbank':null;
+  if(key&&key!==S.activeFilterKey){
+   const fields=['range','from','to','historyFrom','historyTo','historyPage','historyDesc'];
+   if(S.activeFilterKey)S.pageFilters[S.activeFilterKey]=Object.fromEntries(fields.map(field=>[field,S[field]]));
+   if(S.pageFilters[key])Object.assign(S,S.pageFilters[key]);
+   else if(S.activeFilterKey)Object.assign(S,{range:'1y',from:'',to:'',historyFrom:'',historyTo:'',historyPage:1,historyDesc:true});
+   S.activeFilterKey=key;
+  }
+  if(page==='global')return global(D,draw);if(page==='data')return dataPage(D);const [id,section]=page.split('-'),p=product(id);if(!p)return '';if(section==='overview')return singleOverview(p,draw);if(section==='assets')return singleAssets(p,draw);if(section==='capital')return singleCapital(p,draw);if(section==='risk')return singleRisk(p,draw);return '';
+ }
  function exportRows(code){const f=fund(code);if(!f)return;const csv='\ufeff日期,单位净值,日收益率(%)\n'+f.rows.map(x=>`${x.date},${x.unitNav},${x.dailyPct}`).join('\n');const a=document.createElement('a'),u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.href=u;a.download=`${code}-历史净值.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
  const saveAdditions=next=>{try{localStorage.setItem('crystal-additions-v1',JSON.stringify(next));}catch{alert('加仓记录未能保存到本设备，请检查浏览器存储设置。');return false;}S.additions=next;document.querySelector('[data-page="global"]')?.click();return true;};
  document.addEventListener('change',event=>{if(event.target.matches('#wb-addition-form [name="product"]')){const form=event.target.form,input=form.elements.units,parts=event.target.value==='portfolio'?9:3,used=S.additions.filter(row=>row.product===event.target.value).reduce((sum,row)=>sum+Number(row.units),0),remaining=parts-used;input.max=String(Math.max(0,remaining));input.value=remaining?String(Math.min(Math.max(1,Number(input.value)||1),remaining)):'1';input.disabled=remaining===0;form.querySelector('button[type="submit"]').disabled=remaining===0;}});
