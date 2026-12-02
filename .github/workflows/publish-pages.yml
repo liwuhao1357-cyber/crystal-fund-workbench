@@ -13,6 +13,10 @@ on:
         description: '首次生成基金池档案（会读取较多公开基金数据）'
         type: boolean
         default: false
+      scheduled_recovery:
+        description: '独立定时器补跑最近一个交易日（已成功则跳过采集）'
+        type: boolean
+        default: false
   schedule:
     - cron: '0 15 * * *'
     - cron: '40 15 * * *'
@@ -45,9 +49,10 @@ jobs:
       - name: Collect verified public data
         env:
           BOOTSTRAP_OPTIONS: ${{ inputs.bootstrap_options }}
+          SCHEDULED_RECOVERY: ${{ inputs.scheduled_recovery }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "schedule" ]; then
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$SCHEDULED_RECOVERY" = "true" ]; then
             node scripts/github-collect.mjs
           elif [ "$EVENT_NAME" = "push" ]; then
             echo 'Source changed; build from saved verified data.'
