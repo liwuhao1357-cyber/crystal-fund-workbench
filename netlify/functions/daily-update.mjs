@@ -1,6 +1,7 @@
 import {chinaTime,isTradingDay} from '../../lib/trading-calendar.mjs';
 import {readJson,writeJson} from '../../lib/store.mjs';
 import {collectProducts} from '../../lib/product-store.mjs';
+import {collectObservations} from '../../lib/observation-store.mjs';
 import {fetchLatestEtfHoldings} from '../../lib/etf-holdings.mjs';
 
 // 14:00 UTC = 22:00 Beijing. The exchange calendar decides whether to run.
@@ -20,6 +21,8 @@ export default async function handler(request){
  }catch(error){results.wacai=String(error.message||error).slice(0,120);}
  try{results.products=await collectProducts(now);}
  catch(error){results.productError=String(error.message||error).slice(0,180);}
+ try{await collectObservations(now);results.observations='success';}
+ catch(error){results.observationError=String(error.message||error).slice(0,180);}
  for(const code of ['512980','513750']){
   try{const report=await fetchLatestEtfHoldings(code,now);const prior=await readJson(`etf-holdings/${code}`);if(!prior||report.date>=prior.date){await writeJson(`etf-holdings/history/${code}/${report.date}`,report,{onlyIfNew:true});await writeJson(`etf-holdings/${code}`,report);results[`holdings${code}`]=report.date;}}
   catch(error){results[`holdingsError${code}`]=String(error.message||error).slice(0,120);}

@@ -4,6 +4,7 @@ import {extendOfficialSeries} from '../lib/wacai-history.mjs';
 import {fetchFundData, parseFundOption} from '../lib/fund-data.mjs';
 import {fetchHoldings as fetchDisclosedHoldings} from '../lib/holdings-data.mjs';
 import {fetchProducts} from '../lib/product-data.mjs';
+import {fetchObservations} from '../lib/observation-data.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay, VERIFIED_TRADING_CALENDAR_THROUGH} from '../lib/trading-calendar.mjs';
 import {collectionDate, nextCollectionAt, alreadyCollected, tradingDaysAfter, planFundOptionCollection, fundOptionFailure} from '../lib/collection-schedule.mjs';
@@ -62,6 +63,15 @@ try{
  await save(`history/products/${manual?date:scheduledDate}.json`,{fetchedAt:result.fetchedAt,asOf:result.asOf,funds:Object.fromEntries(Object.entries(result.funds).map(([code,f])=>[code,f.rows.at(-1).date]))});
  status.products='success';status.lastProductsSuccessAt=result.fetchedAt;
 }catch(e){status.products='failed';status.errors.push(`单基产品：${e.message}`);status.lastProductsSuccessAt=previousStatus?.lastProductsSuccessAt||null;}
+
+try{
+ const result=await fetchObservations(date),prior=await read('observations.json');
+ for(const [code,fund] of Object.entries(result.funds))if(prior?.funds?.[code]?.rows?.at(-1)?.date>fund.rows.at(-1).date)throw Error(`${code} 净值日期倒退`);
+ if(prior?.gold?.rows?.at(-1)?.date>result.gold.rows.at(-1).date)throw Error('黄金现货日期倒退');
+ await save('observations.json',result);
+ await save(`history/observations/${manual?date:scheduledDate}.json`,{fetchedAt:result.fetchedAt,funds:Object.fromEntries(Object.entries(result.funds).map(([code,fund])=>[code,fund.rows.at(-1).date])),gold:result.gold.rows.at(-1).date});
+ status.observations='success';status.lastObservationsSuccessAt=result.fetchedAt;
+}catch(e){status.observations='failed';status.errors.push(`观察产品：${e.message}`);status.lastObservationsSuccessAt=previousStatus?.lastObservationsSuccessAt||null;}
 
 for(const code of ['512980','513750']){
  try{const report=await fetchLatestEtfHoldings(code,now),prior=await read(`etf-holdings/${code}.json`);if(!prior||report.date>=prior.date){await save(`etf-holdings/${code}.json`,report);await save(`history/etf-holdings/${code}-${report.date}.json`,report);}status[`holdings${code}`]=report.date;}

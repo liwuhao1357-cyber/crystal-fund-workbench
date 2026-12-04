@@ -5,7 +5,7 @@ const root=resolve(import.meta.dirname,'..');
 const output=resolve(root,'.pages-out');
 const data=resolve(root,'pages-data');
 const snapshot=JSON.parse(await readFile(resolve(data,'snapshot.json'),'utf8'));
-const required=['snapshot-response.json','products.json','update-status.json'];
+const required=['snapshot-response.json','products.json','observations.json','update-status.json'];
 for(const name of required)await readFile(resolve(data,name));
 await rm(output,{recursive:true,force:true});
 await mkdir(output,{recursive:true});
@@ -18,6 +18,8 @@ html=html.replace(embedded,()=>`window.JIMI_SNAPSHOT = ${JSON.stringify(snapshot
 html=html.replace("if(location.protocol==='file:')location.replace('https://jimi-risk-workbench.netlify.app/');",'');
 if(!html.includes('src="/workbench.js"'))throw Error('工作台脚本入口已变化，停止构建');
 html=html.replace('src="/workbench.js"','src="workbench.js"');
+if(!html.includes('src="/observations.js"'))throw Error('观察产品脚本入口已变化，停止构建');
+html=html.replace('src="/observations.js"','src="observations.js"');
 html=html.replaceAll("'/api/snapshot'","'data/snapshot-response.json'");
 const optionCall="fetch('/api/fund-option?code='+encodeURIComponent(code)+'&end='+encodeURIComponent(D.date),";
 if(!html.includes(optionCall))throw Error('基金档案请求位置已变化，停止构建');
@@ -32,5 +34,6 @@ workbench=workbench.replace('/api/etf-holdings?code=${p.etf}','data/etf-holdings
 if(workbench.includes('/api/'))throw Error('工作台仍有动态接口，停止构建');
 await writeFile(resolve(output,'workbench.js'),workbench);
 await cp(resolve(root,'public/addition-cost.js'),resolve(output,'addition-cost.js'));
+await cp(resolve(root,'public/observations.js'),resolve(output,'observations.js'));
 await writeFile(resolve(output,'.nojekyll'),'');
 console.log(`GitHub Pages 构建完成：${snapshot.seriesAsOf}，${snapshot.holdings.length} 只持仓基金`);

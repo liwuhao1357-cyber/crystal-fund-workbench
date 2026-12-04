@@ -1,10 +1,12 @@
 import snapshot from '../netlify/functions/snapshot.mjs';
 import products from '../netlify/functions/products.mjs';
+import observations from '../netlify/functions/observations.mjs';
 import updateStatus from '../netlify/functions/update-status.mjs';
 import fundOption from '../netlify/functions/fund-option.mjs';
 import etfHoldings from '../netlify/functions/etf-holdings.mjs';
 import {collectPortfolio} from '../netlify/functions/refresh.mjs';
 import {collectProducts} from '../lib/product-store.mjs';
+import {collectObservations} from '../lib/observation-store.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay} from '../lib/trading-calendar.mjs';
 import {readJson, writeJson, withDatabase} from '../lib/store.mjs';
@@ -12,6 +14,7 @@ import {readJson, writeJson, withDatabase} from '../lib/store.mjs';
 const routes = new Map([
   ['/api/snapshot', snapshot],
   ['/api/products', products],
+  ['/api/observations', observations],
   ['/api/update-status', updateStatus],
   ['/api/fund-option', fundOption],
   ['/api/etf-holdings', etfHoldings],
@@ -48,6 +51,8 @@ async function runDaily() {
   catch (error) { result.wacai = String(error?.message || error).slice(0,180); }
   try { await collectProducts(now); result.products = 'success'; }
   catch (error) { result.productError = String(error?.message || error).slice(0,180); }
+  try { await collectObservations(now); result.observations = 'success'; }
+  catch (error) { result.observationError = String(error?.message || error).slice(0,180); }
   for (const code of ['512980','513750']) {
     try {
       const report = await fetchLatestEtfHoldings(code, now);
