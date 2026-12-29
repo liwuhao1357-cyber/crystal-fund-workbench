@@ -19,7 +19,9 @@ test('one trading day of source disclosure lag is normal',()=>{
 test('next planned collection skips weekends and verified holidays',()=>{
  assert.equal(nextCollectionAt(new Date('2026-12-04T15:01:00Z')),'2026-12-07 23:00');
  assert.equal(nextCollectionAt(new Date('2026-10-01T10:00:00Z')),'2026-10-08 23:00');
- assert.equal(nextCollectionAt(new Date('2026-12-31T15:01:00Z')),null);
+ assert.equal(nextCollectionAt(new Date('2026-12-31T15:01:00Z')),'2027-01-04 23:00');
+ assert.equal(nextCollectionAt(new Date('2027-02-04T15:01:00Z')),'2027-02-15 23:00');
+ assert.equal(nextCollectionAt(new Date('2027-12-31T15:01:00Z')),null);
 });
 
 test('backup skips a complete run but retries an incomplete run',()=>{
@@ -53,4 +55,10 @@ test('new data date, manual run or incomplete failure log triggers a full fund c
  assert.deepEqual(planFundOptionCollection(all,prior,'2026-12-02','2026-12-01',{manual:true}),full);
  assert.deepEqual(planFundOptionCollection(all,{...prior,optionFailureDetails:[]},'2026-12-02','2026-12-01'),full);
  assert.deepEqual(planFundOptionCollection(all,{...prior,optionFailureDetails:[{code:'999999'}]},'2026-12-02','2026-12-01'),full);
+});
+
+test('cross-year disclosure lag counts actual market days only',()=>{
+ assert.equal(tradingDaysAfter('2026-12-31','2027-01-04'),1);
+ assert.equal(tradingDaysAfter('2026-12-31','2027-01-05'),2);
+ assert.equal(tradingDaysAfter('2027-02-04','2027-02-15'),1);
 });

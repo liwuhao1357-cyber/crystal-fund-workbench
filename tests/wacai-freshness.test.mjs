@@ -48,3 +48,12 @@ test('raw source observation preserves distinct NAV, series, and holding dates',
  const x=rawWacaiObservation(raw,at);
  assert.equal(x.seriesAsOf,'2026-12-25');assert.equal(x.measuredNavAsOf,'2026-12-24');assert.equal(x.expected,'2026-12-28');
 });
+
+test('year transition and Spring Festival preserve only verified trading days',()=>{
+ const jan4morning=new Date('2027-01-04T03:00:00Z'),jan4night=new Date('2027-01-04T15:00:00Z');
+ assert.equal(expectedWacaiDate(jan4morning),'2026-12-31');
+ assert.equal(expectedWacaiDate(jan4night),'2027-01-04');
+ assert.equal(wacaiFreshness(dates('2026-12-31'),jan4night).needsSupplement,false);
+ assert.equal(expectedWacaiDate(new Date('2027-02-15T03:00:00Z')),'2027-02-04');
+ assert.equal(wacaiFreshness(dates('2027-02-04'),new Date('2027-02-15T15:00:00Z')).needsSupplement,false);
+});
