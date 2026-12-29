@@ -1,6 +1,7 @@
 import {readFile, appendFile, writeFile, mkdir} from 'node:fs/promises';
 import {createWacaiClient} from '../lib/wacai.mjs';
 import {shouldRefreshWacai} from '../lib/wacai-refresh.mjs';
+import {wacaiFreshness,wacaiLagWarning,otherComponentsComplete,mergeWacaiSupplement,rawWacaiObservation} from '../lib/wacai-freshness.mjs';
 import {extendOfficialSeries} from '../lib/wacai-history.mjs';
 import {fetchFundData, parseFundOption} from '../lib/fund-data.mjs';
 import {fetchHoldings as fetchDisclosedHoldings} from '../lib/holdings-data.mjs';
@@ -8,11 +9,11 @@ import {fetchProducts} from '../lib/product-data.mjs';
 import {fetchObservations} from '../lib/observation-data.mjs';
 import {fetchLatestEtfHoldings} from '../lib/etf-holdings.mjs';
 import {chinaTime, isTradingDay, VERIFIED_TRADING_CALENDAR_THROUGH} from '../lib/trading-calendar.mjs';
-import {collectionDate, nextCollectionAt, alreadyCollected, tradingDaysAfter, planFundOptionCollection, fundOptionFailure} from '../lib/collection-schedule.mjs';
+import {collectionDate, nextCollectionAt, alreadyCollected, planFundOptionCollection, fundOptionFailure} from '../lib/collection-schedule.mjs';
 
 const root=new URL('../pages-data/',import.meta.url);
 const file=(name)=>new URL(name,root);
-const now=new Date(),{date,hour}=chinaTime(now);
+const now=new Date(),{date}=chinaTime(now);
 const manual=process.argv.includes('--manual');
 const bootstrap=process.argv.includes('--bootstrap-options');
 
@@ -20,28 +21,58 @@ async function read(name){try{return JSON.parse(await readFile(file(name),'utf8'
 async function save(name,data){const target=file(name);await mkdir(new URL('.',target),{recursive:true});await writeFile(target,JSON.stringify(data)+'\n');}
 const previous=await read('snapshot.json');
 const previousStatus=await read('status.json');
-const morning=process.argv.includes('--wacai-only');
+let morning=process.argv.includes('--wacai-only');
+const conditional=process.argv.includes('--wacai-if-stale');
 async function skipMorning(reason){
  console.log(reason);
  if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'skip=true\n');
  process.exit(0);
 }
-const scheduledDate=manual||morning?date:collectionDate(now);
+const scheduledDate=manual||morning||conditional?date:collectionDate(now);
+if(conditional){
+ if(isTradingDay(date)!==true)await skipMorning(date+' 非已核验交易日');
+ if(!previous||!previousStatus)throw Error('缺少上次有效采集记录');
+ if(!wacaiFreshness(previous,now).needsSupplement)await skipMorning('组合日期在容许披露滞后范围内，跳过条件补查');
+ morning=true;
+}
+// Only retry the combination when the same-slot fund/ETF work is complete.
+if(!morning&&!manual&&previous&&otherComponentsComplete(previousStatus,scheduledDate)&&wacaiFreshness(previous,now).needsSupplement){
+ morning=true;
+ console.log('全池等其他采集已完成，组合日期滞后，仅补查挖财');
+}
 if(morning){
  if(isTradingDay(date)===null)throw Error('交易日历未核验 '+date);
- if(!isTradingDay(date))await skipMorning(date+' 休市');
+ if(!isTradingDay(date)&&!isTradingDay(scheduledDate))await skipMorning(date+' 休市');
  if(!previousStatus||!previous)throw Error('缺少夜间采集记录');
 }
-if(!manual&&isTradingDay(scheduledDate)!==true){console.log(`${scheduledDate} 非已核验交易日，不进行计划采集`);process.exit(0);}
-if(!morning&&!manual&&alreadyCollected(previousStatus,scheduledDate)){console.log(`${scheduledDate} 已完成全池核验，漏跑检查无需重复采集`);process.exit(0);}
+if(!manual&&isTradingDay(scheduledDate)!==true){await skipMorning(`${scheduledDate} 非已核验交易日，不进行计划采集`);}
+if(!morning&&!manual&&alreadyCollected(previousStatus,scheduledDate)&&!wacaiFreshness(previous,now).needsSupplement){await skipMorning(`${scheduledDate} 已完成全池核验，组合日期符合时效，漏跑检查无需重复采集`);}
 const startedAt=now.toISOString();
 const status={date,lastScheduledSlot:manual?previousStatus?.lastScheduledSlot||null:scheduledDate,startedAt,finishedAt:null,outcome:'running',wacai:'running',products:'running',fundOptions:'running',tradingCalendar:isTradingDay(date)===null?'unverified':'verified',calendarVerifiedThrough:VERIFIED_TRADING_CALENDAR_THROUGH,errors:[]};
 if(!morning)await save('status.json',status);
 
 try{
- const next=extendOfficialSeries(previous,await createWacaiClient({ttlMs:0,timeoutMs:20000}).getSnapshot({force:true}));
+ const raw=await createWacaiClient({ttlMs:0,timeoutMs:20000,onObservation:entry=>console.log(JSON.stringify({wacaiEndpoint:entry}))}).getSnapshot({force:true});
+ const observed=rawWacaiObservation(raw,now);
+ status.wacaiObservation=observed;
+ console.log(JSON.stringify({wacaiSourceObservation:observed}));
+ const next=extendOfficialSeries(previous,raw);
  if(previous&&next.seriesAsOf<previous.seriesAsOf)throw Error('官方收益日期早于上次有效记录');
- if(morning&&!shouldRefreshWacai(previous,next,date))await skipMorning('挖财收益和持仓日期未变化，跳过发布');
+ if(morning&&!shouldRefreshWacai(previous,next,date)){
+  const warning=wacaiLagWarning(next,now);
+  const update={seriesAsOf:previous.seriesAsOf,holdingsAsOf:previous.holdingsAsOf,wacaiObservation:observed,wacaiSourceLag:!!warning,errors:warning?[warning]:[]};
+  const merged=mergeWacaiSupplement(previousStatus,update);
+  if(merged.wacai===previousStatus.wacai&&merged.outcome===previousStatus.outcome&&merged.wacaiSourceLag===(previousStatus.wacaiSourceLag===true)&&JSON.stringify(merged.errors)===JSON.stringify(previousStatus.errors||[]))
+   await skipMorning('挖财日期与状态未变化，跳过发布');
+  // Source recovered or lag classification changed without a data rollover.
+  // Preserve the prior verified snapshot and unrelated errors.
+  await save('status.json',merged);
+  await save('update-status.json',{...merged,nextPlannedAt:nextCollectionAt(now)||'待核验交易日历'});
+  const priorResponse=await read('snapshot-response.json');
+  await save('snapshot-response.json',{snapshot:previous,status:{...priorResponse?.status,outcome:merged.wacai,lastAttemptAt:startedAt,lastSuccessAt:previousStatus.lastWacaiSuccessAt,lastError:merged.wacai==='success'?null:merged.errors.filter(x=>x.startsWith('挖财')||x.startsWith('持仓基金历史净值')||x.startsWith('基金净值：')||x.startsWith('重仓证券')).join('；')||null},refreshRecommended:false});
+  console.log(JSON.stringify({wacaiStatusReconciled:true,seriesAsOf:merged.seriesAsOf,holdingsAsOf:merged.holdingsAsOf,wacai:merged.wacai,errors:merged.errors}));
+  process.exit(0);
+ }
  const navByDate=new Map([...(previous?.measuredNavHistory||[previous?.measuredNav].filter(Boolean)),...(next.measuredNavHistory||[])].filter(Boolean).map(row=>[row.date,row]));
  next.measuredNavHistory=[...navByDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
  const priorFundData=previous?.fundData;
@@ -56,26 +87,23 @@ try{
  }catch(e){next.holdingsData=previous?.holdingsData;status.errors.push(`重仓证券：${e.message}`);next.warnings.push('重仓证券披露采集失败；保留上次有效披露并标注原日期。');}
  if(morning&&status.errors.length)throw Error(status.errors.join('；'));
  next.updatedAt=new Date().toISOString();
- let expected=new Date(date+'T12:00:00+08:00');
- if(hour<23||isTradingDay(date)!==true)expected=new Date(expected.getTime()-86400000);
- for(let i=0;i<12;i++,expected=new Date(expected.getTime()-86400000)){
-  const candidate=expected.toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
-  if(isTradingDay(candidate)===true){if(tradingDaysAfter(next.seriesAsOf,candidate)>1){const warning=`挖财组合收益仅披露至 ${next.seriesAsOf}，最近已完成交易日为 ${candidate}；继续展示已核实数据。`;status.wacaiSourceLag=true;status.errors.push(warning);next.warnings.push(warning);}break;}
- }
+ const warning=wacaiLagWarning(next,now);
+ status.wacaiSourceLag=!!warning;
+ if(warning){status.errors.push(warning);next.warnings.push(warning);}
  await save('snapshot.json',next);
  await save(`history/portfolio/${scheduledDate}${morning?'-morning':''}.json`,{collectedAt:next.updatedAt,seriesAsOf:next.seriesAsOf,holdingsAsOf:next.holdingsAsOf,holdings:next.holdings,latest:next.series.at(-1),source:next.source});
  status.wacai=status.errors.length?'partial':'success';status.seriesAsOf=next.seriesAsOf;status.holdingsAsOf=next.holdingsAsOf;status.lastWacaiSuccessAt=next.updatedAt;
-}catch(e){if(morning)throw e;status.wacai='failed';status.errors.push(`挖财：${e.message}`);status.lastWacaiSuccessAt=previousStatus?.lastWacaiSuccessAt||null;}
+}catch(e){console.log(JSON.stringify({wacaiSourceError:String(e.message),checkedAt:now.toISOString()}));if(morning)throw e;status.wacai='failed';status.seriesAsOf=previous?.seriesAsOf??null;status.holdingsAsOf=previous?.holdingsAsOf??null;status.wacaiSourceLag=wacaiFreshness(previous,now).needsSupplement;status.errors.push(`挖财：${e.message}`);status.lastWacaiSuccessAt=previousStatus?.lastWacaiSuccessAt||null;}
 
 const snapshot=await read('snapshot.json');
 if(morning){
  // Keep completion and retry bookkeeping for the nightly pool independent.
- const update={seriesAsOf:snapshot.seriesAsOf,holdingsAsOf:snapshot.holdingsAsOf,lastWacaiSuccessAt:snapshot.updatedAt,lastWacaiSupplementAt:snapshot.updatedAt};
- const merged={...previousStatus,...update};
+ const update={seriesAsOf:snapshot.seriesAsOf,holdingsAsOf:snapshot.holdingsAsOf,lastWacaiSuccessAt:snapshot.updatedAt,lastWacaiSupplementAt:snapshot.updatedAt,wacaiObservation:status.wacaiObservation,wacaiSourceLag:status.wacaiSourceLag,errors:status.errors};
+ const merged=mergeWacaiSupplement(previousStatus,update,{revalidatedAncillary:true});
  await save('status.json',merged);
  await save('update-status.json',{...merged,nextPlannedAt:nextCollectionAt(now)||'待核验交易日历'});
  await save('snapshot-response.json',{snapshot,status:{outcome:status.wacai,lastAttemptAt:startedAt,lastSuccessAt:snapshot.updatedAt,lastError:status.errors.join('；')||null},refreshRecommended:false});
- console.log(JSON.stringify(update));
+ console.log(JSON.stringify({...update,wacai:merged.wacai,outcome:merged.outcome,errors:merged.errors}));
  process.exit(0);
 }
 if(!snapshot){status.products='skipped';status.fundOptions='skipped';status.outcome='failed';status.finishedAt=new Date().toISOString();await save('status.json',status);throw Error('没有可展示的官方组合收益记录');}

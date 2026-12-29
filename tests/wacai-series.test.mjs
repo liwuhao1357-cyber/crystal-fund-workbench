@@ -37,3 +37,17 @@ test('transfer endpoint authorization failure does not trigger a bypass or synth
  assert.equal(snapshot.series.at(-1).fundCumulativeReturn,0.02);
  assert.equal(snapshot.transferResponseComplete,false);
 });
+
+test('raw public endpoint metadata is logged before normalization and no-cache is requested', async()=>{
+ const observations=[];
+ const fetchImpl=async(url,opts)=>{
+  assert.equal(opts.headers['Cache-Control'],'no-cache');
+  const body=url.includes('ia-combine')?detail:url.includes('trendChart')?trend:wrap({data:[],totalCount:0});
+  return new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json',age:'8',date:'Mon, 29 Jun 2026 10:00:00 GMT'}});
+ };
+ await createWacaiClient({fetchImpl,ttlMs:0,onObservation:x=>observations.push(x)}).getSnapshot({force:true});
+ assert.deepEqual(observations.map(x=>x.endpoint),['detail','trend','history']);
+ assert.deepEqual(observations[0].dates,{holdings:'2026-06-29',nav:'2026-06-29'});
+ assert.deepEqual(observations[1].dates,{fund:'2026-06-29',benchmark:'2026-06-29'});
+ assert.equal(observations[0].headers.age,'8');
+});
